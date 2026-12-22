@@ -5,7 +5,7 @@ import json
 ROOT=Path(__file__).resolve().parent
 EXTRA={'裁军','命结','消费主义','孤注一掷'}
 PROTECT={'命结','复生','暴君','7的挽歌'}
-CHOICE={'汇聚','壮大','分支'}
+CHOICE={'汇聚','壮大','分支','变形'}
 SUIT='SDCH'
 FACES={'J','Q','K'}
 COLOR=dict(zip(['昭示哀悼','昭示规则','昭示奔放','昭示赤诚'],SUIT))
@@ -45,7 +45,7 @@ DATA="""众魂|多抽|3|成长|四张起结算赋术，回牌库看实际结果
 兵源完备|扩军|5|轮初|每五张上限加2，以画面上限为准
 消耗战|扩军|5|结算|未抽牌每三张加1分，需要牌库
 变形|同花|5|成长|进店统一一张花色并加上限
-汇聚|同花|4|成长|获得指定花色加上限和金块
+汇聚|同花|0|成长|仅获得指定花色的新牌时上限和金块各加1
 集群|同花|5|结算|全同花加6分和4金
 壮大|同花|4|抽牌|指定花色加1上限和1金
 同化|同花|4|轮初|整副同花加8分，需要牌库
@@ -141,6 +141,7 @@ def rescue(points,limit,ready):
  return points,limit
 
 def shop_rank(n,owned,deck,choice):
+ if n=='汇聚':return 0,'只在获得新牌时触发，补牌机会少'
  fam,weight,stage,note=RULES[n]
  reason=note.split('，')[0]
  if fam not in ('通用','经济') and any(RULES.get(x,[''])[0]==fam for x in owned):

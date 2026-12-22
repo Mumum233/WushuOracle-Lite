@@ -19,6 +19,8 @@ class Options:Form{
   Caption(name,y);
   var b=new TextBox{Bounds=new Rectangle(140,y-2,362,30),BackColor=Brand.Tile,ForeColor=Brand.White,BorderStyle=BorderStyle.FixedSingle};Controls.Add(b);return b;
  }
+ const string DeepUrl="https://api.deepseek.com";
+ readonly string keyFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WushuOracle","DeepSeek.bin");
  public Options(){
   Text="巫数先知  /  偏好设置";ClientSize=new Size(530,535);BackColor=Brand.Ink;ForeColor=Brand.White;Font=new Font("Microsoft YaHei UI",11);
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;
@@ -28,6 +30,11 @@ class Options:Form{
     LocalUrl=lines[0];LocalModel=lines[1];PreferLeft=lines[2]=="1";Alpha=Math.Max(65,Math.Min(100,int.Parse(lines[3])));Mode=lines[4]=="1"?1:0;Full=lines[5]=="full";
    }
   }catch{}
+  if(File.Exists(keyFile))try{
+   var bytes=System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(keyFile),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);
+   Token=System.Text.Encoding.UTF8.GetString(bytes);
+   Endpoint=DeepUrl;Model="deepseek-flash";Mode=2;
+  }catch{MessageBox.Show("无法读取 DeepSeek 密钥，请在设置中重新填写。");}
   Caption("分析方式",26);
   int i=0;
   foreach(string n in new[]{"本地规则","Ollama","API"}){
@@ -44,7 +51,7 @@ class Options:Form{
   full=new CheckBox{Text="显示完整面板（对手明细、祝福和构筑）",Bounds=new Rectangle(25,383,483,32)};Controls.Add(full);
   var ok=new Button{Text="保存设置",FlatStyle=FlatStyle.Flat,ForeColor=Brand.Ink,BackColor=Brand.Key,Bounds=new Rectangle(351,422,151,44)};
   ok.FlatAppearance.BorderSize=0;ok.Click+=(s,e)=>SaveMode();Controls.Add(ok);
-  Controls.Add(new Label{Text="API 地址和密钥仅本次启动有效",Bounds=new Rectangle(25,432,325,35),ForeColor=Brand.Dim});
+  Controls.Add(new Label{Text="DeepSeek 密钥加密保存，切换模式保存后清除",Bounds=new Rectangle(25,432,325,35),ForeColor=Brand.Dim});
   var help=new Button{Text="重看使用教程",FlatStyle=FlatStyle.Flat,BackColor=Brand.Tile,Bounds=new Rectangle(25,482,151,37)};
   help.FlatAppearance.BorderSize=0;help.Click+=(s,e)=>QuickGuide.Open(this,false);Controls.Add(help);
   FormClosing+=(s,e)=>{if(DialogResult!=DialogResult.OK)DialogResult=DialogResult.Cancel;};
@@ -67,6 +74,16 @@ class Options:Form{
     (u.Scheme!="https"&&!(u.IsLoopback&&u.Scheme=="http"))||(current==1&&!u.IsLoopback))){
    MessageBox.Show(this,"请检查服务地址和模型名。远程地址须使用 HTTPS，本地 Ollama 仅连接本机。");return;
   }
+  try{
+   if(current==2 && url!=DeepUrl && Token!="" && password.Text.Trim()==Token && Endpoint==DeepUrl){
+    MessageBox.Show(this,"更换服务地址时请更换密钥。");return;
+   }
+   if(current==2 && url==DeepUrl && name=="deepseek-flash" && password.Text.Trim()!=""){
+    var bytes=System.Text.Encoding.UTF8.GetBytes(password.Text.Trim());
+    Directory.CreateDirectory(Path.GetDirectoryName(keyFile));
+    File.WriteAllBytes(keyFile,System.Security.Cryptography.ProtectedData.Protect(bytes,null,System.Security.Cryptography.DataProtectionScope.CurrentUser));
+   }else if(File.Exists(keyFile))File.Delete(keyFile);
+  }catch{MessageBox.Show(this,"密钥保存失败。");return;}
   if(current==1){LocalUrl=url;LocalModel=name;}
   if(current==2){Endpoint=url;Model=name;Token=password.Text.Trim();}else Token="";
   Mode=current;Full=full.Checked;PreferLeft=side.Checked;Alpha=opacity.Value;
@@ -104,7 +121,7 @@ class QuickGuide:Form{
   Text="巫数先知   /   使用教程";ClientSize=new Size(556,448);BackColor=Brand.Ink;
   FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;StartPosition=FormStartPosition.CenterParent;
   TextAt("第一局，先看这三处",25,22,490,48,25,Brand.White,true);
-  Step(0,"先给侧栏留点位置","游戏用 16∶9 窗口，旁边留出约 430 像素。点击「开启实时建议」后切回游戏，空间不足时会改用短提示。");
+  Step(0,"先给侧栏留点位置","游戏用 16∶9 窗口，旁边留约 430 像素。安装窗口采集组件后可后台识别，游戏最小化时暂停，恢复后自动继续。Ctrl + Alt + K 可显示或隐藏识别器已知资料。");
   Step(1,"进商店，先看买什么，再看避开什么","金色代表已拥有，灰色代表待补。精简侧栏按 Ctrl + Alt + G 切换备选。购买后等价格更新再看下一件。");
   Step(2,"摸牌前，打开一次自己的牌库","换牌后再打开一次，更新剩余牌估算。祝福或花色识别有误时，可在「祝福与牌库」校正。");
   TextAt("关闭后不再自动弹出，可在设置里重看。",26,349,501,30,14,Brand.Dim,false);

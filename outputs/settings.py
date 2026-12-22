@@ -91,7 +91,7 @@ for n in sorted(CHOICE):
 ready=tk.StringVar(value='不假设')
 ttk.Label(settings,text='本手可用保护').pack(side='left',padx=(20,5))
 ttk.Combobox(settings,textvariable=ready,values=['不假设']+sorted(PROTECT),width=10,state='readonly').pack(side='left')
-ttk.Label(main,text='保护只按所选的一种试算，分数或上限变化后清除。成长与随机效果以游戏更新后的实际画面为准。').pack(anchor='w')
+ttk.Label(main,text='复生按本轮牌面自动判断。手动指定只用于当前手牌，其他保护仍需手动选择。').pack(anchor='w')
 def read():
  global epoch,auto
  data=load(session.status)
@@ -100,7 +100,7 @@ def read():
  states.clear()
  config=load(session.config)
  if config.get('epoch')==epoch:
-  data.update(manual=config.get('on',[]),excluded=config.get('off',[]),choice=config.get('choice',{}))
+  data.update(manual=config.get('on',[]),excluded=config.get('off',[]),choice={**data.get('choice',{}),**config.get('choice',{})})
  for n in data.get('manual',[]):states[n]='补入'
  for n in data.get('excluded',[]):states[n]='排除'
  for n,var in suits.items():
@@ -134,6 +134,14 @@ def reload_cards():
    deck=d.get('deck') or []
    known=(set(d.get('owned',[]))|set(d.get('manual',[])))-set(d.get('excluded',[]))
    cards.insert('end',n+'   /   '+('、'.join(sorted(known)) or '暂未识别祝福')+'\n','who')
+   if n=='自己':
+    confirmed=data.get('choice',{})
+    suggested=data.get('recommended',{})
+    notes=[k+('已选' if k in confirmed else '曾建议')+options[SUIT.index(confirmed.get(k) or suggested.get(k))+1]
+           for k in sorted(known & CHOICE) if (confirmed.get(k) or suggested.get(k)) in list(SUIT)]
+    if not notes and data.get('last_suit') in list(SUIT):
+     notes=['上次建议花色 · '+options[SUIT.index(data['last_suit'])+1]]
+    if notes:cards.insert('end','、'.join(notes)+'\n')
    names=['♠♦♣♥'[i]+r+tag+('*' if h else '') for i,r,tag,h in deck]
    cards.insert('end',('   '.join(names) or '未读取牌库')+'\n\n')
   cards.config(state='disabled')

@@ -6,3 +6,11 @@ __pycache__/
 .env*
 
 /dist/
+
+/对局日志/
+/outputs/OracleWindow.dll
+/outputs/ocr_local/*
+!/outputs/ocr_local/version.txt
+*.obj
+*.lib
+*.exp

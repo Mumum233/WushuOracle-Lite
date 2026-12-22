@@ -43,6 +43,8 @@ class Hud:Form {
   LabelAt(g,next,84,146,312,next.Length>19?14:16,Brand.White,true);
   string tip=warning!=""?warning:line(11)!=next?line(11):line(16);
   LabelAt(g,tip,21,183,375,tip.Length>23?14:16,warning==""?Muted:warning.StartsWith("避开")?Brand.Red:Color.FromArgb(255,182,102),warning!="");
+  string plan=Pick(line(21).StartsWith("备选")?line(21):"",line(11),line(16));
+  if(plan!=tip&&plan!=line(2)&&plan!=next)LabelAt(g,plan,21,204,375,13,Brand.Dim,false);
   Brand.Box(g,Brand.Line,20,227,372,1);
   LabelAt(g,(route=="未定"?"流派未定":route)+"   /   "+(alt?"备选与附加":"构筑核心"),21,239,204,15,Brand.White,true);
   if(CanToggle&&line(24)!="")LabelAt(g,"Ctrl + Alt + G   "+(alt?"收起":"看备选"),224,239,174,14,Muted,false);
@@ -107,8 +109,22 @@ class Hud:Form {
   }
  }
 
+ string markerText="";
+ readonly Timer markerTimer=new Timer{Interval=1350};
+ public void Marker(string message){
+  markerText=message;markerTimer.Stop();
+  markerTimer.Tick-=ClearMarker;markerTimer.Tick+=ClearMarker;
+  markerTimer.Start();Invalidate();
+ }
+ void ClearMarker(object sender,EventArgs args){markerTimer.Stop();markerText="";Invalidate();}
  protected override void OnPaint(PaintEventArgs e){
-  var g=e.Graphics;
+  PaintAdvice(e.Graphics);
+  if(markerText!=""){
+   Brand.Box(e.Graphics,Brand.Key,Width-134,6,128,29);
+   LabelAt(e.Graphics,markerText,Width-126,7,119,14,Brand.Ink,true);
+  }
+ }
+ void PaintAdvice(Graphics g){
   if(!Expanded){g.FillRectangle(Brushes.Turquoise,0,0,4,Height);g.DrawString(Text,Font,Brushes.White,10,5);return;}
   string[] a=Text.Split('\n');
   Func<int,string> line=i=>i<a.Length?a[i]:"";
@@ -200,19 +216,22 @@ class Hud:Form {
 }
 class Desk:Form{
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
- [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
- [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rectangle r);
- [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
- [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,int n);
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rectangle r);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
- [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint m,uint key);
  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
- Hud hud=new Hud(); Timer tick=new Timer(); Label status;bool hot;string shortcut="Ctrl + Alt + F10";
+ Hud hud=new Hud(); KnowledgeHud knowledge=new KnowledgeHud(); Timer tick=new Timer(); Label status;bool hot,knowledgeHot,showKnowledge;string shortcut="Ctrl + Alt + F10";
  Button ActionButton(string s,int x,int y,int width,Action act){var b=new Button{Text=s,Bounds=new Rectangle(x,y,width,38),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(51,55,62),ForeColor=Color.White};b.FlatAppearance.BorderSize=0;b.Cursor=Cursors.Hand;b.Click+=(a,e)=>act();Controls.Add(b);return b;}
- string app=AppDomain.CurrentDomain.BaseDirectory;
+ #if PORTABLE
+ static readonly string app=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app");
+ const string PythonPath=@"..\runtime\python.exe";
+#else
+ static readonly string app=AppDomain.CurrentDomain.BaseDirectory;
+ const string PythonPath=@"..\work\venv\Scripts\python.exe";
+#endif
  Options prefs=new Options();
+ ReviewTrail review=new ReviewTrail();
+ bool markerHot;
  Button config;
  Label modeLabel;
 
@@ -230,7 +249,7 @@ class Desk:Form{
   Brand.Box(g,Brand.Key,24,98,3,25);
   Brand.Type(g,"实时建议",44,112,140,18,Brand.White,true);
   Brand.Box(g,Brand.Line,24,311,520,1);
-  Brand.Type(g,"画面只在内存中分析，不保存图片或视频",25,340,485,13,Brand.Dim);
+  Brand.Type(g,"复盘只记本机文字，不保存图片和视频  ·  Ctrl + Alt + M 标记",25,340,485,13,Brand.Dim);
  }
  Label Txt(string s,int x,int y,int w,Color back,Color fore,int size=14){
   var l=new Label{Text=s,Bounds=new Rectangle(x,y,w,26),AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,BackColor=back,ForeColor=fore,Font=new Font("Microsoft YaHei UI",size,FontStyle.Regular,GraphicsUnit.Pixel)};Controls.Add(l);return l;
@@ -266,13 +285,14 @@ class Desk:Form{
   config=ActionButton("设置",463,30,81,()=>{prefs.Setup(this);RefreshMode();});
   modeLabel=Txt("",315,114,209,Brand.Tile,Brand.Green);
   modeLabel.TextAlign=ContentAlignment.MiddleRight;
-  status=Txt("就绪   ·   16:9 窗口模式，开启后切回游戏",44,144,480,Brand.Tile,Brand.Dim);
+  status=Txt("就绪   ·   16:9 窗口，切换到其他应用也能继续识别",44,144,480,Brand.Tile,Brand.Dim);
   liveButton=ActionButton("开启实时建议   ›",44,180,480,46,ToggleLive);
   liveButton.BackColor=Brand.Key;liveButton.ForeColor=Brand.Ink;
   liveButton.Font=new Font("Microsoft YaHei UI",17,FontStyle.Bold,GraphicsUnit.Pixel);
-  ActionButton("祝福与牌库",24,257,166,OpenSettings);
-  ActionButton("祝福速查",201,257,166,()=>Process.Start(Path.Combine(app,"55项祝福说明.html")));
-  ActionButton("演示",378,257,166,Demo);
+  ActionButton("祝福与牌库",24,257,140,OpenSettings);
+  ActionButton("祝福速查",174,257,120,()=>Process.Start(Path.Combine(app,"55项祝福说明.html")));
+  ActionButton("对局复盘",304,257,132,OpenReview).ForeColor=Brand.Key;
+  ActionButton("演示",446,257,98,Demo);
   RefreshMode();
  }
  Button ActionButton(string s,int x,int y,int width,int height,Action act){var b=ActionButton(s,x,y,width,act);b.Height=height;return b;}
@@ -281,28 +301,43 @@ class Desk:Form{
  LayoutMain();
  Shown+=(s,e)=>QuickGuide.Open(this,true);
  Shown+=(s,e)=>{hot=RegisterHotKey(Handle,1,0x4003,0x79);if(!hot){hot=RegisterHotKey(Handle,1,0x4003,0x78);shortcut=hot?"Ctrl + Alt + F9":"面板";}hud.StopKey=shortcut;Txt(hot?shortcut+"    停止建议":"快捷键被占用，请用面板停止",25,315,470,Brand.Ink,Brand.White,13);};
- FormClosed+=(s,e)=>{EndLive();ClearSession();if(hot)UnregisterHotKey(Handle,1);hud.Close();prefs.Dispose();};
- tick.Interval=1000;tick.Tick+=(s,e)=>{try{if(live)LiveStep();}catch(Exception ex){Stop("已暂停  ·  "+ex.Message);}};
+ FormClosed+=(s,e)=>{EndLive();ClearSession();if(hot)UnregisterHotKey(Handle,1);if(knowledgeHot)UnregisterHotKey(Handle,3);knowledge.Close();hud.Close();prefs.Dispose();};
+ tick.Interval=1000;tick.Tick+=(s,e)=>{try{if(live)LiveStep();}catch(Exception ex){review.Write("异常","采集异常 "+ex.GetType().Name,true);Stop("已暂停  ·  "+ex.Message);}};
  }
  protected override void WndProc(ref Message m){if(m.Msg==0x312){
    if(m.WParam.ToInt32()==2){
     if(hud.CanToggle&&hud.Expanded&&hud.Text.Contains("\n商店\n")&&hud.Text.Split('\n').Length>24){hud.More=!hud.More;hud.Invalidate();}
    }else if(m.WParam.ToInt32()==1)Stop("已停止");
+   else if(m.WParam.ToInt32()==4&&live&&markerHot){
+    bool saved=review.Write("标记","手动标记",true);
+    hud.Marker(saved?"已标记复盘":"标记保存失败");
+    status.Text=saved?"已标记本次画面":"标记失败，请检查对局日志目录";
+   }
+   else if(m.WParam.ToInt32()==3&&live){showKnowledge=!showKnowledge;UpdateKnowledge();}
   }base.WndProc(ref m);}
  void Stop(string msg){EndLive();status.Text=msg;}
  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
  bool HudVisible(){return hud.IsHandleCreated&&IsWindowVisible(hud.Handle);}
- void HideHud(){if(HudVisible())SetWindowPos(hud.Handle,IntPtr.Zero,0,0,0,0,0x97);}
+ void HideHud(){review.Shown=0;if(knowledge.Visible)knowledge.Hide();if(HudVisible())SetWindowPos(hud.Handle,IntPtr.Zero,0,0,0,0,0x97);}
  void ShowHud(Point pt,string s){
   if(HudVisible()&&hud.Location==pt&&hud.Text==s)return;
   hud.Text=s;
   if(!HudVisible()||hud.Location!=pt)SetWindowPos(hud.Handle,new IntPtr(-1),pt.X,pt.Y,hud.Width,hud.Height,0x50);
   hud.Invalidate();
  }
- static bool Clear(IntPtr w, Rectangle area,IntPtr ignore){
- if(GetForegroundWindow()!=w||!SystemInformation.VirtualScreen.Contains(area))return false;
- int n=0;for(IntPtr h=GetWindow(w,3);h!=IntPtr.Zero;h=GetWindow(h,3)){if(++n>512)return false;if(h==ignore||!IsWindowVisible(h))continue;Rectangle b;if(GetWindowRect(h,out b)&&area.IntersectsWith(Rectangle.FromLTRB(b.X,b.Y,b.Width,b.Height)))return false;}return true;}
- static Bitmap Grab(Rectangle rect){var b=new Bitmap(rect.Width,rect.Height,PixelFormat.Format24bppRgb);try{using(var g=Graphics.FromImage(b))g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);return b;}catch{b.Dispose();throw;}}
+ string StatusFile(){return Path.Combine(app, @"..\work", "status-"+sessionId+".json");}
+ void UpdateKnowledge(){
+  if(!live||!showKnowledge||!HudVisible()){
+   if(knowledge.Visible)knowledge.Hide();
+   return;
+  }
+  knowledge.RefreshStatus(StatusFile());
+  var anchor=hud.Bounds;
+  var target=knowledge.Position(anchor,Screen.FromRectangle(anchor).WorkingArea);
+  if(knowledge.Bounds!=target)knowledge.Bounds=target;
+  if(!knowledge.Visible)knowledge.Show();
+ }
+ readonly GameWindow gameWindow=new GameWindow("Endfield");
  Button liveButton;
  bool live,busy;
  Process reader;
@@ -314,8 +349,16 @@ class Desk:Form{
  string sessionId=Guid.NewGuid().ToString("N");
  Process settings;
  bool CheckRuntime(){
-  if(File.Exists(Path.Combine(app,@"..\work\venv\Scripts\python.exe")))return true;
-  MessageBox.Show(this,"首次使用请先运行外层目录的 Start.cmd。","需要初始化");return false;
+  if(File.Exists(Path.Combine(app,PythonPath)))return true;
+  MessageBox.Show(this,"缺少运行文件，请完整解压后再启动。","文件不完整");return false;
+ }
+ void OpenReview(){
+  if(!CheckRuntime())return;
+  try{
+   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,PythonPath)),"-B -X utf8 review_view.py"){
+    WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true};
+   using(var p=Process.Start(info)){}
+  }catch{MessageBox.Show(this,"复盘窗口启动失败，请检查程序是否完整解压。");}
  }
  void OpenSettings(){
   if(!CheckRuntime())return;
@@ -324,7 +367,7 @@ class Desk:Form{
    return;
   }
   try{
-   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,@"..\work\venv\Scripts\python.exe")),"-X utf8 settings.py --session "+sessionId){
+   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,PythonPath)),"-B -X utf8 settings.py --session "+sessionId){
     WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true};
    File.WriteAllText(Path.Combine(app,@"..\work","window-"+sessionId+".json"),"0");
    info.Arguments+=" --managed";
@@ -343,11 +386,23 @@ class Desk:Form{
  }
  void EndLive(){
   bool wasLive=live;
+  if(markerHot)UnregisterHotKey(Handle,4);markerHot=false;
+  if(review.Enabled)review.Write("系统",wasLive?"停止实时建议":"未能启动");
+  review=new ReviewTrail();
   if(hud.CanToggle)UnregisterHotKey(Handle,2);hud.CanToggle=false;hud.More=false;
-  live=false;config.Enabled=true;generation++;busy=false;prior="";frameBytes=null;verifiedUntil=0;
+  live=false;config.Enabled=true;generation++;busy=false;prior="";frameBytes=null;gameWindow.Dispose();
   tick.Stop();liveButton.Text="开启实时建议   ›";
+  if(knowledgeHot){UnregisterHotKey(Handle,3);knowledgeHot=false;}knowledge.Hide();
   HideHud();hud.Expanded=false;hud.Size=new Size(240,54);
-  if(reader!=null){try{if(!reader.HasExited)reader.Kill();}catch{}reader.Dispose();reader=null;}
+  if(reader!=null){
+   try{
+    if(!reader.HasExited){
+     reader.StandardInput.Close();
+     if(!reader.WaitForExit(350))reader.Kill();
+    }
+   }catch{try{if(!reader.HasExited)reader.Kill();}catch{}}
+   reader.Dispose();reader=null;
+  }
   if(wasLive)ClearSession();
  }
  void ToggleLive(){
@@ -355,34 +410,19 @@ class Desk:Form{
   if(!CheckRuntime())return;
   Stop("准备中");
   try{
-   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,@"..\work\venv\Scripts\python.exe")),"-X utf8 -u live.py --panel --coach --strategy --build-ui --bgr --session "+sessionId+(prefs.Mode!=0?" --qwen":"")){WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
+   var info=new ProcessStartInfo(Path.GetFullPath(Path.Combine(app,PythonPath)),"-B -X utf8 -u live.py --panel --coach --strategy --build-ui --bgr --session "+sessionId+(prefs.Mode!=0?" --qwen":"")){WorkingDirectory=app,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
+   review.Start(Path.GetFullPath(Path.Combine(app,"..","对局日志")),info);
    prefs.Apply(info);reader=Process.Start(info);
+   markerHot=review.Enabled&&RegisterHotKey(Handle,4,0x4003,0x4D);
+   if(review.Enabled&&!markerHot)review.Write("系统","标记快捷键已被占用",true);
    hud.CanToggle=!prefs.Full&&RegisterHotKey(Handle,2,0x4003,0x47);
    live=true;config.Enabled=false;liveButton.Text="停止建议";tick.Interval=125;tick.Start();
-   hud.Size=new Size(300,74);var readyHandle=hud.Handle;status.Text="切回游戏，等待商店或抽牌界面";
+   knowledgeHot=RegisterHotKey(Handle,3,0x4003,0x4B);
+   knowledge.Hot=knowledgeHot;showKnowledge=true;knowledge.Opacity=hud.Opacity;
+   hud.Size=new Size(300,74);var readyHandle=hud.Handle;status.Text="等待游戏窗口，切换应用可继续识别";
+   if(review.Enabled&&!markerHot)hud.Marker("标记键被占用");
    WindowState=FormWindowState.Minimized;
-  }catch(Exception e){Stop("启动失败 "+e.Message);}
- }
- [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
- int verifiedPid;
- IntPtr verifiedWindow;
- long verifiedUntil;
- bool Game(out IntPtr w,out Rectangle r){
-  w=GetForegroundWindow();r=Rectangle.Empty;Point p=Point.Empty;
-  if(w==IntPtr.Zero||!GetClientRect(w,out r)||!ClientToScreen(w,ref p)||r.Width<960||Math.Abs((double)r.Width/r.Height-16.0/9)>.03)return false;
-  r.Location=p;
-  int pid;
-  if(GetWindowThreadProcessId(w,out pid)==0||pid<=0)return false;
-  long now=Stopwatch.GetTimestamp();
-  if(pid!=verifiedPid||verifiedWindow!=w||now>=verifiedUntil){
-   try{
-    using(var game=Process.GetProcessById(pid)){
-     if(!String.Equals(game.ProcessName,"Endfield",StringComparison.OrdinalIgnoreCase)||game.MainWindowHandle!=w)return false;
-    }
-   }catch(ArgumentException){return false;}catch(InvalidOperationException){return false;}
-   verifiedPid=pid;verifiedWindow=w;verifiedUntil=now+Stopwatch.Frequency;
-  }
-  return Clear(w,r,hud.Handle);
+  }catch(Exception e){review.Write("异常","启动失败 "+e.GetType().Name,true);Stop("启动失败 "+e.Message);}
  }
  static string CompactAdvice(string answer){
   var a=answer.Split('|');
@@ -397,7 +437,7 @@ class Desk:Form{
  // One fixed-size BGR frame per request. No BMP encoder or text conversion.
  byte[] frameBytes;
  internal static void SendFrame(Bitmap source,Stream stream,byte[] buffer){
-  if(source.Width!=1280||source.Height!=720){
+  if(source.Width!=1280||source.Height!=720||source.PixelFormat!=PixelFormat.Format24bppRgb){
    using(var scaled=new Bitmap(1280,720,PixelFormat.Format24bppRgb)){
     using(var g=Graphics.FromImage(scaled))g.DrawImage(source,new Rectangle(0,0,1280,720));
     SendFrame(scaled,stream,buffer);
@@ -422,19 +462,35 @@ class Desk:Form{
  }
  void LiveStep(){
   IntPtr w;Rectangle r;
-  if(reader.HasExited){Stop("识别进程已退出");return;}
-  if(!Game(out w,out r)){prior="";HideHud();if(tick.Interval!=240)tick.Interval=240;status.Text="请将 16:9 游戏窗口完整移入屏幕并切回前台";return;}
-  if(busy){if((DateTime.UtcNow-sent).TotalMilliseconds>450){HideHud();prior="";}if((DateTime.UtcNow-sent).TotalSeconds>5)Stop("识别超时，请重新启动建议");return;}
+  if(reader.HasExited){review.Write("异常","识别进程退出 "+reader.ExitCode,true);Stop("识别进程已退出");return;}
+  if(!gameWindow.Find(out w,out r)){review.Capture(gameWindow.Status,true);prior="";HideHud();tick.Interval=240;status.Text=gameWindow.Status;return;}
+  if(busy){if((DateTime.UtcNow-sent).TotalMilliseconds>450){review.Result("等待识别超时，隐藏建议",(int)(DateTime.UtcNow-sent).TotalMilliseconds,true);HideHud();prior="";}if((DateTime.UtcNow-sent).TotalSeconds>5){review.Write("异常","等待识别超过5秒，已停止",true);Stop("识别超时，请重新启动建议");}return;}
   Rectangle wr;
   var outer=GetWindowRect(w,out wr)?Rectangle.FromLTRB(wr.Left,wr.Top,wr.Width,wr.Height):r;
   var target=Hud.Place(outer,Screen.FromHandle(w).WorkingArea,r,prefs.PreferLeft,!prefs.Full);
+  var work=Screen.FromHandle(w).WorkingArea;
+  knowledge.FitHeight(work.Height-target.Height-8);
+  if(showKnowledge&&target.Width==412&&target.Height+knowledge.Height+8<=work.Height){
+   // Stack the two panels in the same side margin, away from the table.
+   if(target.Left>=outer.Right || target.Right<=outer.Left)
+    target.Y=Math.Max(work.Top,Math.Min(target.Y,work.Bottom-target.Height-knowledge.Height-8));
+  }
   var pos=target.Location;
   if(hud.Bounds!=target){
    HideHud();hud.Expanded=target.Height>100;hud.Size=target.Size;
   }
-  var frame=Grab(r);
-  if(!Clear(w,r,hud.Handle)){frame.Dispose();HideHud();prior="";return;}
-  if(HudVisible()&&target.IntersectsWith(r))using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Black,pos.X-r.X,pos.Y-r.Y,hud.Width,hud.Height);
+  var frame=gameWindow.Grab(w,r,hud.Handle,HudVisible()?hud.Bounds:Rectangle.Empty);
+  if(frame==null){
+   review.Capture(gameWindow.Status??"未取得画面",true);status.Text=gameWindow.Status;tick.Interval=125;
+   if((DateTime.UtcNow-lastAccepted).TotalMilliseconds>1200){prior="";HideHud();}
+   return;
+  }
+  IntPtr check;Rectangle bounds;
+  if(!gameWindow.Find(out check,out bounds)||check!=w||bounds!=r){
+   review.Capture("采集时窗口变化，丢弃画面",true);frame.Dispose();prior="";HideHud();return;
+  }
+  review.Frame++;
+  review.Capture((gameWindow.Background?"后台 · ":"前台 · ")+gameWindow.Channel+" · "+r.Width+"×"+r.Height);
   var proc=reader;var token=generation;
   var pixels=frameBytes??(frameBytes=new byte[1280*720*3]);
   busy=true;sent=DateTime.UtcNow;
@@ -449,9 +505,13 @@ class Desk:Form{
    try{BeginInvoke((Action)delegate{
     if(!live||token!=generation)return;
     busy=false;
-    if(answer==null){Stop("识别服务已断开");return;}
+    if(answer==null){review.Write("异常","识别服务已断开",true);Stop("识别服务已断开");return;}
     IntPtr now;Rectangle rect;
-    if(!Game(out now,out rect)||now!=w||rect!=r||(DateTime.UtcNow-sent).TotalMilliseconds>450){prior="";HideHud();return;}
+    int elapsed=(int)(DateTime.UtcNow-sent).TotalMilliseconds;
+    if(!gameWindow.Find(out now,out rect)||now!=w||rect!=r||elapsed>450){
+     review.Result(elapsed>450?"识别超时，未显示":"窗口已变化，未显示",elapsed,true);
+     prior="";HideHud();return;
+    }
     answer=answer.Replace("Ctrl + Alt + F10",shortcut);
     var key=DecisionKey(answer);
     bool stable=key.Length>0&&key==prior;
@@ -473,9 +533,11 @@ class Desk:Form{
     }else if(!HudVisible()||age>180||lastAction.StartsWith("商店")){
      string hold="正在核对画面…\n请稍候";
      if(hud.Expanded&&fields.Length>=22)hold+=new string('\n',14)+string.Join("\n",fields.Skip(15));
-     ShowHud(pos,hold);
+     review.Shown=0;ShowHud(pos,hold);
     }
-    prior=key;status.Text=answer.Length==0?"等待商店或抽牌界面":answer.Split('|')[0];
+    review.Result(accept?"已显示":review.Shown==0?"等待画面稳定":"保留上次建议",elapsed);
+    UpdateKnowledge();
+    prior=key;status.Text=(gameWindow.Background?"后台识别 · ":"")+(answer.Length==0?"等待商店或抽牌界面":answer.Split('|')[0]);
    });}catch(InvalidOperationException){}
   });
  }
@@ -504,12 +566,8 @@ class Desk:Form{
   }
  }
  [STAThread]static void Main(string[] args){SetProcessDPIAware();Application.EnableVisualStyles();
- bool own;using(var m=new System.Threading.Mutex(true,"WushuObserverLiteV1",out own)){if(own)Application.Run(new Desk());else RestoreExisting();}}
+ bool own;using(var m=new System.Threading.Mutex(true,"WushuObserverLiteV1",out own)){if(own){
+ if(!File.Exists(Path.Combine(app,"live.py")) || !File.Exists(Path.Combine(app,PythonPath))){MessageBox.Show("请用 Start.cmd 初始化源码环境，或完整解压便携版。");return;}
+ try{Directory.CreateDirectory(Path.Combine(app,"..","work"));}catch(Exception){MessageBox.Show("请使用可写目录。");return;}
+ Application.Run(new Desk());}else RestoreExisting();}}
 }
-
-
-
-
-
-
-
